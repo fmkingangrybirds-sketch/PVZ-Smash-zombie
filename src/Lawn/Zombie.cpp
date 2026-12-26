@@ -1315,7 +1315,7 @@ void Zombie::BungeeLanding()
 		return;
 	}
 
-	if (mAltitude > 0.0f)
+		if (mAltitude > 0.0f)
 		return;
 
 	mAltitude = 0.0f;
@@ -1329,15 +1329,13 @@ void Zombie::BungeeLanding()
 		mZombiePhase = ZombiePhase::PHASE_BUNGEE_RISING;
 		PlayZombieReanim("anim_raise", ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 36.0f);
 	}
-	else  // otherwise start stealing the plant
+	else  // сразу давим все растения на клетке и улетаем наверх
 	{
-		mZombiePhase = ZombiePhase::PHASE_BUNGEE_AT_BOTTOM;
-		mPhaseCounter = 300;
-		PlayZombieReanim("anim_idle", ReanimLoopType::REANIM_LOOP, 5, 24.0f);
-		mApp->ReanimationGet(mBodyReanimID)->mAnimTime = 0.5f;
+		SquishAllInSquare(mTargetCol, mRow, ZombieAttackType::ATTACKTYPE_CHEW);
+		mZombiePhase = ZombiePhase::PHASE_BUNGEE_RISING;
+		PlayZombieReanim("anim_raise", ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 36.0f);
 	}
 }
-
 void Zombie::UpdateZombieBungee()
 {
 	if (IsDeadOrDying() || IsImmobilizied())
@@ -1493,7 +1491,7 @@ void Zombie::UpdateZombiePogo()
 		}
 	}
 
-	if (mPhaseCounter != 0)
+		if (mPhaseCounter != 0)
 		return;
 
 	Plant* aPlant = nullptr;
@@ -1515,6 +1513,9 @@ void Zombie::UpdateZombiePogo()
 		mZombiePhase = ZombiePhase::PHASE_POGO_FORWARD_BOUNCE_2;
 		mVelX = (mX - aPlant->mX + 60) / static_cast<float>(POGO_BOUNCE_TIME);
 		mPhaseCounter = POGO_BOUNCE_TIME;
+
+		// Давим все растения на этой клетке при прыжке
+		SquishAllInSquare(aPlant->mPlantCol, aPlant->mRow, ZombieAttackType::ATTACKTYPE_CHEW);
 	}
 	else
 	{
@@ -1747,11 +1748,12 @@ void Zombie::UpdateZombiePolevaulter()
 			StartWalkAnim(0);
 		}
 	}
-	else if (mZombiePhase == ZombiePhase::PHASE_POLEVAULTER_IN_VAULT)
+		else if (mZombiePhase == ZombiePhase::PHASE_POLEVAULTER_IN_VAULT)
 	{
 		Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
 
 		bool aJumpEnds = false;
+		bool aHitTallnut = false;
 		if (aBodyReanim->mAnimTime > 0.6f && aBodyReanim->mAnimTime <= 0.7f)
 		{
 			Plant* aPlant = FindPlantTarget(ZombieAttackType::ATTACKTYPE_VAULT);
@@ -1759,6 +1761,7 @@ void Zombie::UpdateZombiePolevaulter()
 			{
 				mApp->PlayFoley(FoleyType::FOLEY_BONK);
 				aJumpEnds = true;
+				aHitTallnut = true;
 				mApp->AddPvzpParticle(aPlant->mX + 60, aPlant->mY - 20, mRenderOrder + 1, ParticleEffect::PARTICLE_TALL_NUT_BLOCK);
 
 				mZombieHeight = ZombieHeight::HEIGHT_FALLING;
@@ -1787,6 +1790,12 @@ void Zombie::UpdateZombiePolevaulter()
 			mZombiePhase = ZombiePhase::PHASE_POLEVAULTER_POST_VAULT;
 			mZombieAttackRect = Rect(50, 0, 20, 115);
 
+			if (!aHitTallnut)
+			{
+				int aGridX = mBoard->PixelToGridXKeepOnBoard(mX + 40, mY);
+				SquishAllInSquare(aGridX, mRow, ZombieAttackType::ATTACKTYPE_CHEW);
+			}
+
 			StartWalkAnim(0);
 		}
 		else
@@ -1797,8 +1806,8 @@ void Zombie::UpdateZombiePolevaulter()
 			mPosX = aOldPosX;
 		}
 	}
-}
-
+	}
+ 
 bool Zombie::IsTanglekelpTarget()
 {
 	for (Plant* aPlant : mBoard->mPlants)
@@ -1877,7 +1886,7 @@ void Zombie::UpdateZombieDolphinRider()
 			}
 		}
 	}
-	else if (mZombiePhase == ZombiePhase::PHASE_DOLPHIN_IN_JUMP)
+		else if (mZombiePhase == ZombiePhase::PHASE_DOLPHIN_IN_JUMP)
 	{
 		Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
 		mAltitude = PvzpAnimateCurveFloat(DOLPHIN_JUMP_TIME, 0, mPhaseCounter, 0.0f, 10.0f, PvzpCurves::CURVE_LINEAR);
@@ -1910,9 +1919,12 @@ void Zombie::UpdateZombieDolphinRider()
 			aJumpEnds = true;
 			mPosX -= 94.0f;
 			mAltitude = 0.0f;
+
+			int aGridX = mBoard->PixelToGridXKeepOnBoard(static_cast<int>(mPosX) + 40, mY);
+			SquishAllInSquare(aGridX, mRow, ZombieAttackType::ATTACKTYPE_CHEW);
 		}
 
-		if (aJumpEnds)
+				if (aJumpEnds)
 		{
 			mZombieAttackRect = Rect(30, 0, 30, 115);
 			mZombieRect = Rect(20, 0, 42, 115);
@@ -1933,7 +1945,10 @@ void Zombie::UpdateZombieDolphinRider()
 			PickRandomSpeed();
 		}
 	}
-}
+} // <-- добавьте этот блок и скобку перед void Zombie::UpdateZombieSnorkel()
+
+
+
 
 void Zombie::UpdateZombieSnorkel()
 {
@@ -6488,16 +6503,8 @@ void Zombie::SquishAllInSquare(int theX, int theY, ZombieAttackType theAttackTyp
 			continue;
 		if (aPlant->mRow == theY && aPlant->mPlantCol == theX)
 		{
-			if (theAttackType == ZombieAttackType::ATTACKTYPE_DRIVE_OVER && aPlant->IsSpiky())
-			{
-				continue;
-			}
-
-			if (aPlant->mSeedType != SeedType::SEED_SPIKEROCK)
-			{
-				mBoard->mPlantsEaten++;
-				aPlant->Squish();
-			}
+			mBoard->mPlantsEaten++;
+			aPlant->Squish();
 		}
 	}
 }
@@ -6721,35 +6728,10 @@ void Zombie::ConvertToNormalZombie()
 
 void Zombie::StartEating()
 {
-	if (mIsEating)
-		return;
-
-	mIsEating = true;
-
-	if (mZombiePhase == ZombiePhase::PHASE_DIGGER_TUNNELING)
-		return;
-
-	if (mZombiePhase == ZombiePhase::PHASE_LADDER_CARRYING)
-	{
-		PlayZombieReanim("anim_laddereat", ReanimLoopType::REANIM_LOOP, 20, 0.0f);
-	}
-	else if (mZombiePhase == ZombiePhase::PHASE_NEWSPAPER_MAD)
-	{
-		PlayZombieReanim("anim_eat_nopaper", ReanimLoopType::REANIM_LOOP, 20, 0.0f);
-	}
-	else
-	{
-		if (mZombieType != ZombieType::ZOMBIE_SNORKEL)
-		{
-			PlayZombieReanim("anim_eat", ReanimLoopType::REANIM_LOOP, 20, 0.0f);
-		}
-
-		if (mShieldType == ShieldType::SHIELDTYPE_DOOR)
-		{
-			ShowDoorArms(false);
-		}
-	}
+	
+	return;
 }
+
 
 void Zombie::StartWalkAnim(int theBlendTime)
 {
@@ -6880,15 +6862,21 @@ void Zombie::CheckIfPreyCaught()
 		return;
 	}
 
-	if (!mMindControlled)
+		if (!mMindControlled)
 	{
 		Plant* aPlant = FindPlantTarget(ZombieAttackType::ATTACKTYPE_CHEW);
 		if (aPlant)
 		{
-			EatPlant(aPlant);
+			// Вместо EatPlant(aPlant) давим все растения в клетке (включая Тыкву и Кувшинку)
+			SquishAllInSquare(aPlant->mPlantCol, aPlant->mRow, ZombieAttackType::ATTACKTYPE_CHEW);
+			if (mIsEating)
+			{
+				StopEating();
+			}
 			return;
 		}
 	}
+
 
 	if (mApp->IsIZombieLevel() && mBoard->mChallenge->IZombieEatBrain(this))
 	{
